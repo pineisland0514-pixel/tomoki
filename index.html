@@ -109,6 +109,10 @@ window.__run=()=>{for(const[n,f]of Object.entries(draws))document.querySelectorA
 .tz-table td.place { font-weight: 900; }
 .tz-table td.place.p1 { color: #b8860b; } .tz-table td.place.p3 { color: #c07a3a; }
 .tz-table td.wrap { white-space: normal; text-align:left; font-size: 12px; color: var(--color-fg-muted); min-width: 140px; }
+.tz-lg { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 14px; }
+.tz-lg-h { padding: 8px 12px; background: var(--navy); color:#fff; font-weight: 800; font-size: 14px; }
+.tz-table td.res { font-weight: 900; }
+.tz-table td.res.w { color: var(--red); } .tz-table td.res.l { color: var(--blue); } .tz-table td.res.d { color: #8a93a6; }
 [data-dash-source-state=refreshing] { opacity: .5; }
 @media (prefers-reduced-motion: no-preference) {
   .tz-bar i { transition: width var(--cds-dur-slow) var(--cds-ease-out); }
@@ -203,6 +207,21 @@ window.__run=()=>{for(const[n,f]of Object.entries(draws))document.querySelectorA
       </div>
     </section>
 
+    <section id="leagues">
+      <h2 class="tz-h">リーグ戦成績 <small>公式戦のみ（同日TMは含まない）・勝点は 勝3・分1・負0</small></h2>
+      <div class="tz-card tz-scroll">
+        <table class="tz-table" data-source="leagues" data-row-key="league">
+          <thead><tr>
+            <th class="l" data-field="league">リーグ</th><th data-field="games">試合</th><th data-field="pts">勝点</th>
+            <th data-field="w">勝</th><th data-field="d">分</th><th data-field="l">負</th>
+            <th data-field="gf">得点</th><th data-field="ga">失点</th><th data-field="gd">差</th>
+          </tr></thead>
+          <tbody data-draw="leagues"></tbody>
+        </table>
+      </div>
+      <div class="tz-lg" data-draw="leaguegames" data-source="games goals"></div>
+    </section>
+
     <p class="tz-foot" data-read lang="ja">記録は試合記録表（正の字）から取り込んだものです。チーム A・B は同じ日に2チームに分かれて出場した試合、「全体」は1チームで出場した試合です。</p>
   </div>
 </div>
@@ -257,6 +276,18 @@ dash.calc('honors', {
     podiums: tournaments.filter((t) => Number(t.rank) >= 1 && Number(t.rank) <= 3).length,
     events: new Set(tournaments.map((t) => t.date + '|' + t.competition)).size,
   }],
+});
+
+dash.calc('leagues', {
+  inputs: ['games'],
+  title: 'リーグ戦成績',
+  description: '試合一覧のうち、大会名に「つくしリーグ」「ひまわりリーグ」を含む公式戦を集計。勝点は勝3・分1・負0。',
+  fn: (games) => ['つくしリーグ', 'ひまわりリーグ'].map((lg) => {
+    const rows = games.filter((g) => g.category === '公式戦' && String(g.competition).includes(lg));
+    const w = rows.filter((r) => r.result === '勝').length, d = rows.filter((r) => r.result === '分').length, l = rows.filter((r) => r.result === '負').length;
+    const gf = rows.reduce((s, r) => s + Number(r.gf), 0), ga = rows.reduce((s, r) => s + Number(r.ga), 0);
+    return { league: lg, games: rows.length, pts: w * 3 + d, w, d, l, gf, ga, gd: gf - ga };
+  }),
 });
 
 window.tz = {
@@ -406,6 +437,47 @@ dash.draw('tourn', (tb) => {
     [['date', `${d.m}/${d.d}`, 'l'], ['competition', r.competition, 'l'], ['team', r.team], ['place', place, 'place' + (rank === 1 ? ' p1' : rank === 3 ? ' p3' : '')], ['note', r.note || '', 'wrap']]
       .forEach(([, v, c]) => { const td = document.createElement('td'); if (c) td.className = c; td.textContent = v; tr.append(td); });
     tb.append(tr);
+  });
+});
+
+dash.draw('leagues', (tb) => {
+  const s = dash.data('leagues');
+  tb.replaceChildren();
+  if (s.status !== 'ok' || !s.data) return;
+  s.data.forEach((r) => {
+    const tr = document.createElement('tr');
+    [['league', r.league, 'l'], ['games', r.games], ['pts', r.pts, 'pts'], ['w', r.w], ['d', r.d], ['l', r.l], ['gf', r.gf], ['ga', r.ga], ['gd', r.gd > 0 ? '+' + r.gd : r.gd]]
+      .forEach(([, v, c]) => { const td = document.createElement('td'); if (c) td.className = c; td.textContent = v; tr.append(td); });
+    tb.append(tr);
+  });
+});
+
+dash.draw('leaguegames', (el) => {
+  const g = dash.data('games'), s = dash.data('goals');
+  el.replaceChildren();
+  if (g.status !== 'ok') { el.textContent = '—'; return; }
+  const goals = s.status === 'ok' ? s.data : [];
+  ['つくしリーグ', 'ひまわりリーグ'].forEach((lg) => {
+    const ms = g.data.filter((m) => m.category === '公式戦' && String(m.competition).includes(lg));
+    const card = document.createElement('div'); card.className = 'tz-card';
+    const hd = document.createElement('div'); hd.className = 'tz-lg-h'; hd.textContent = lg + ' 試合結果';
+    const wrap = document.createElement('div'); wrap.className = 'tz-scroll';
+    const t = document.createElement('table'); t.className = 'tz-table';
+    const th = document.createElement('thead'); const htr = document.createElement('tr');
+    [['日付', 'l'], ['節', 'l'], ['対戦相手', 'l'], ['スコア'], ['', ''], ['得点者', 'l']].forEach(([x, c]) => { const e = document.createElement('th'); if (c) e.className = c; e.textContent = x; htr.append(e); });
+    th.append(htr);
+    const tb = document.createElement('tbody');
+    ms.forEach((m) => {
+      const tr = document.createElement('tr');
+      const d = tz.parseDate(m.date);
+      const sec = (String(m.competition).match(/第\d+節/) || ['—'])[0];
+      const cnt = d3.rollups(goals.filter((x) => x.game === m.id), (v) => v.length, (x) => x.scorer);
+      const sc = cnt.map(([n, c]) => (n === 'オウンゴール' ? 'OG' : n) + (c > 1 ? '×' + c : '')).join('、') || '—';
+      const cells = [[`${d.m}/${d.d}`, 'l'], [sec, 'l'], [m.opponent, 'l'], [`${m.gf}-${m.ga}`], [tz.mark(m.result), 'res ' + tz.cls(m.result)], [sc, 'wrap']];
+      cells.forEach(([v, c]) => { const td = document.createElement('td'); if (c) td.className = c; td.textContent = v; tr.append(td); });
+      tb.append(tr);
+    });
+    t.append(th, tb); wrap.append(t); card.append(hd, wrap); el.append(card);
   });
 });
 
